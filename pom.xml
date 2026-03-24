@@ -7,7 +7,7 @@
 
     <groupId>com.minecraftmoderator</groupId>
     <artifactId>minecraft-ai-moderator</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
 
     <name>Minecraft AI Moderator</name>

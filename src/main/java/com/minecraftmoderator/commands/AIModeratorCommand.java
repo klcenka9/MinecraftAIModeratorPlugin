@@ -97,18 +97,22 @@ public class AIModeratorCommand implements CommandExecutor, TabCompleter {
             
         } else {
             // Overall stats
-            Map<String, Object> stats = databaseManager.getOverallStats();
-            displayOverallStats(sender, stats);
+            Map<String, Integer> stats = databaseManager.getOverallStats();
+            Map<String, Object> objectStats = new HashMap<>();
+            for (Map.Entry<String, Integer> entry : stats.entrySet()) {
+                objectStats.put(entry.getKey(), entry.getValue());
+            }
+            displayOverallStats(sender, objectStats);
         }
     }
     
     private void displayPlayerStats(CommandSender sender, String playerName, Map<String, Object> stats) {
         sender.sendMessage(ChatColor.GOLD + "=== Statistics for " + playerName + " ===");
-        sender.sendMessage(ChatColor.YELLOW + "Total Violations: " + ChatColor.WHITE + stats.get("totalViolations"));
-        sender.sendMessage(ChatColor.YELLOW + "Last 24 Hours: " + ChatColor.WHITE + stats.get("violationCount24h"));
-        sender.sendMessage(ChatColor.YELLOW + "Last 7 Days: " + ChatColor.WHITE + stats.get("violationCount7d"));
+        sender.sendMessage(ChatColor.YELLOW + "Total Violations: " + ChatColor.WHITE + stats.get("total_violations"));
+        sender.sendMessage(ChatColor.YELLOW + "Last 24 Hours: " + ChatColor.WHITE + stats.get("violation_count_24h"));
+        sender.sendMessage(ChatColor.YELLOW + "Last 7 Days: " + ChatColor.WHITE + stats.get("violation_count_7d"));
         
-        String lastViolation = (String) stats.get("lastViolation");
+        String lastViolation = (String) stats.get("last_violation");
         if (lastViolation != null) {
             sender.sendMessage(ChatColor.YELLOW + "Last Violation: " + ChatColor.WHITE + lastViolation);
         } else {
@@ -118,25 +122,9 @@ public class AIModeratorCommand implements CommandExecutor, TabCompleter {
     
     private void displayOverallStats(CommandSender sender, Map<String, Object> stats) {
         sender.sendMessage(ChatColor.GOLD + "=== AI Moderator Statistics ===");
-        sender.sendMessage(ChatColor.YELLOW + "Total Violations: " + ChatColor.WHITE + stats.get("totalViolations"));
-        
-        @SuppressWarnings("unchecked")
-        Map<String, Integer> violationsByType = (Map<String, Integer>) stats.get("violationsByType");
-        if (violationsByType != null && !violationsByType.isEmpty()) {
-            sender.sendMessage(ChatColor.AQUA + "Violations by Type:");
-            for (Map.Entry<String, Integer> entry : violationsByType.entrySet()) {
-                sender.sendMessage(ChatColor.YELLOW + "  " + formatType(entry.getKey()) + ": " + ChatColor.WHITE + entry.getValue());
-            }
-        }
-        
-        @SuppressWarnings("unchecked")
-        Map<String, Integer> violationsBySeverity = (Map<String, Integer>) stats.get("violationsBySeverity");
-        if (violationsBySeverity != null && !violationsBySeverity.isEmpty()) {
-            sender.sendMessage(ChatColor.AQUA + "Violations by Severity:");
-            for (Map.Entry<String, Integer> entry : violationsBySeverity.entrySet()) {
-                sender.sendMessage(ChatColor.YELLOW + "  " + entry.getKey() + ": " + ChatColor.WHITE + entry.getValue());
-            }
-        }
+        sender.sendMessage(ChatColor.YELLOW + "Total Violations: " + ChatColor.WHITE + stats.get("total_violations"));
+        sender.sendMessage(ChatColor.YELLOW + "Last 24 Hours: " + ChatColor.WHITE + stats.get("violations_24h"));
+        sender.sendMessage(ChatColor.YELLOW + "Last 7 Days: " + ChatColor.WHITE + stats.get("violations_7d"));
     }
     
     private String formatType(String type) {

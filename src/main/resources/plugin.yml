@@ -1,5 +1,5 @@
 name: MinecraftAIModerator
-version: '1.0.0'
+version: '1.1.0'
 main: com.minecraftmoderator.MinecraftAIModerator
 api-version: 1.20
 author: MinecraftAIModerator
@@ -17,6 +17,10 @@ commands:
     description: Manage moderation whitelist
     usage: /<command> [add|remove|list] [player] [reason]
     permission: aimoderator.whitelist
+  mute:
+    description: Manage player mutes
+    usage: /<command> <player> <minutes> [reason]
+    permission: aimoderator.mute
 
 permissions:
   aimoderator.*:
@@ -24,6 +28,7 @@ permissions:
     children:
       aimoderator.admin: true
       aimoderator.whitelist: true
+      aimoderator.mute: true
       aimoderator.exempt: true
   
   aimoderator.admin:

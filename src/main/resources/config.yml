@@ -75,3 +75,17 @@ whitelist:
     - "ass"
     - "hell"
     - "damn"
+
+# Auto-mute settings
+automute:
+  enabled: true
+  threshold: 3  # Number of violations before auto-mute
+  duration_minutes: 10  # Duration of auto-mute
+
+# Discord webhook settings
+discord:
+  enabled: false
+  webhook_url: ""  # Your Discord webhook URL
+  username: "AI Moderator"
+  avatar_url: ""  # Optional: custom avatar URL
+  server_name: "Minecraft Server"

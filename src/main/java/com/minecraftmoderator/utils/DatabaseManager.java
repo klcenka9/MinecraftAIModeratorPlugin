@@ -1,34 +1,33 @@
 package com.minecraftmoderator.utils;
 
 import com.minecraftmoderator.MinecraftAIModerator;
-import com.minecraftmoderator.moderation.Severity;
 import com.minecraftmoderator.moderation.Violation;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.sql.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 public class DatabaseManager {
     
     private final Logger logger;
-    private Connection connection;
+    private final Connection connection;
     
-    public DatabaseManager(File databaseFile) {
-        this.logger = MinecraftAIModerator.getInstance().getPluginLogger();
-        initializeDatabase(databaseFile);
-    }
-    
-    private void initializeDatabase(File databaseFile) {
+    public DatabaseManager(File databaseFile) throws SQLException {
+        this.logger = Logger.getLogger("MinecraftAIModerator");
+        
         try {
-            // Load SQLite JDBC driver
+            // Load SQLite driver
             Class.forName("org.sqlite.JDBC");
             
             // Connect to database
             String url = "jdbc:sqlite:" + databaseFile.getAbsolutePath();
             connection = DriverManager.getConnection(url);
             
-            logger.info("Connected to SQLite database: " + databaseFile.getName());
+            logger.info("Connected to database: " + databaseFile.getAbsolutePath());
             
             // Create tables
             createTables();
@@ -68,9 +67,21 @@ public class DatabaseManager {
             "    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP\n" +
             ")";
         
+        // Create mutes table
+        String createMutesTable = "CREATE TABLE IF NOT EXISTS mutes (\n" +
+            "    id INTEGER PRIMARY KEY AUTOINCREMENT,\n" +
+            "    player_uuid TEXT NOT NULL,\n" +
+            "    player_name TEXT NOT NULL,\n" +
+            "    duration_minutes INTEGER NOT NULL,\n" +
+            "    reason TEXT NOT NULL,\n" +
+            "    muted_by TEXT NOT NULL,\n" +
+            "    mute_start_time DATETIME DEFAULT CURRENT_TIMESTAMP\n" +
+            ")";
+        
         try (Statement stmt = connection.createStatement()) {
             stmt.execute(createViolationsTable);
             stmt.execute(createPlayerStatsTable);
+            stmt.execute(createMutesTable);
             logger.info("Database tables created successfully");
         }
     }
@@ -92,18 +103,41 @@ public class DatabaseManager {
                 pstmt.executeUpdate();
             }
             
-            // Update player statistics
-            updatePlayerStats(playerName, playerUuid);
+            // Update player stats
+            updatePlayerStats(playerUuid, playerName);
             
+            logger.info("Logged violation: " + playerName + " - " + violation.getType() + " - " + violation.getReason());
         } catch (SQLException e) {
             logger.warning("Failed to log violation: " + e.getMessage());
         }
     }
     
-    private void updatePlayerStats(String playerName, UUID playerUuid) {
+    public void logMute(UUID playerUuid, String playerName, int durationMinutes, String reason, String mutedBy) {
         try {
-            // Check if player exists in stats
-            String checkPlayer = "SELECT * FROM player_stats WHERE player_uuid = ?";
+            String insertMute = "INSERT INTO mutes (player_uuid, player_name, duration_minutes, reason, muted_by, mute_start_time) " +
+                              "VALUES (?, ?, ?, ?, ?, ?)";
+            
+            try (PreparedStatement pstmt = connection.prepareStatement(insertMute)) {
+                pstmt.setString(1, playerUuid.toString());
+                pstmt.setString(2, playerName);
+                pstmt.setInt(3, durationMinutes);
+                pstmt.setString(4, reason);
+                pstmt.setString(5, mutedBy);
+                pstmt.setLong(6, System.currentTimeMillis());
+                pstmt.executeUpdate();
+            }
+            
+            logger.info("Logged mute: " + playerName + " by " + mutedBy + 
+                        " for " + (durationMinutes > 0 ? durationMinutes + " minutes" : "permanent"));
+        } catch (SQLException e) {
+            logger.warning("Failed to log mute: " + e.getMessage());
+        }
+    }
+    
+    private void updatePlayerStats(UUID playerUuid, String playerName) {
+        try {
+            // Check if player exists
+            String checkPlayer = "SELECT player_uuid FROM player_stats WHERE player_uuid = ?";
             
             try (PreparedStatement pstmt = connection.prepareStatement(checkPlayer)) {
                 pstmt.setString(1, playerUuid.toString());
@@ -136,7 +170,7 @@ public class DatabaseManager {
                 }
             }
             
-            // Update violation counts for time periods
+            // Update violation counts
             updateViolationCounts(playerUuid);
             
         } catch (SQLException e) {
@@ -146,40 +180,32 @@ public class DatabaseManager {
     
     private void updateViolationCounts(UUID playerUuid) {
         try {
-            // Count violations in last 24 hours
-            String count24h = "SELECT COUNT(*) FROM violations WHERE player_uuid = ? AND timestamp >= datetime('now', '-1 day')";
-            int count24hValue = 0;
-            
-            try (PreparedStatement pstmt = connection.prepareStatement(count24h)) {
-                pstmt.setString(1, playerUuid.toString());
-                ResultSet rs = pstmt.executeQuery();
-                if (rs.next()) {
-                    count24hValue = rs.getInt(1);
-                }
-            }
-            
-            // Count violations in last 7 days
-            String count7d = "SELECT COUNT(*) FROM violations WHERE player_uuid = ? AND timestamp >= datetime('now', '-7 days')";
-            int count7dValue = 0;
-            
-            try (PreparedStatement pstmt = connection.prepareStatement(count7d)) {
-                pstmt.setString(1, playerUuid.toString());
-                ResultSet rs = pstmt.executeQuery();
-                if (rs.next()) {
-                    count7dValue = rs.getInt(1);
-                }
-            }
-            
-            // Update counts
-            String updateCounts = "UPDATE player_stats \n" +
-                "SET violation_count_24h = ?, violation_count_7d = ?\n" +
+            // Update 24h count
+            String update24h = "UPDATE player_stats \n" +
+                "SET violation_count_24h = (\n" +
+                "    SELECT COUNT(*) FROM violations \n" +
+                "    WHERE player_uuid = ? AND timestamp > datetime('now', '-24 hours')\n" +
+                ")\n" +
                 "WHERE player_uuid = ?";
             
-            try (PreparedStatement pstmt = connection.prepareStatement(updateCounts)) {
-                pstmt.setInt(1, count24hValue);
-                pstmt.setInt(2, count7dValue);
-                pstmt.setString(3, playerUuid.toString());
-                pstmt.executeUpdate();
+            // Update 7d count
+            String update7d = "UPDATE player_stats \n" +
+                "SET violation_count_7d = (\n" +
+                "    SELECT COUNT(*) FROM violations \n" +
+                "    WHERE player_uuid = ? AND timestamp > datetime('now', '-7 days')\n" +
+                ")\n" +
+                "WHERE player_uuid = ?";
+            
+            try (PreparedStatement pstmt24h = connection.prepareStatement(update24h)) {
+                pstmt24h.setString(1, playerUuid.toString());
+                pstmt24h.setString(2, playerUuid.toString());
+                pstmt24h.executeUpdate();
+            }
+            
+            try (PreparedStatement pstmt7d = connection.prepareStatement(update7d)) {
+                pstmt7d.setString(1, playerUuid.toString());
+                pstmt7d.setString(2, playerUuid.toString());
+                pstmt7d.executeUpdate();
             }
             
         } catch (SQLException e) {
@@ -187,33 +213,27 @@ public class DatabaseManager {
         }
     }
     
-    public Map<String, Object> getPlayerStats(UUID playerUuid) {
-        Map<String, Object> stats = new HashMap<>();
+    public Map<String, Integer> getOverallStats() {
+        Map<String, Integer> stats = new HashMap<>();
         
         try {
-            String query = "SELECT * FROM player_stats WHERE player_uuid = ?";
+            String query = "SELECT \n" +
+                "    (SELECT COUNT(*) FROM violations) as total_violations,\n" +
+                "    (SELECT COUNT(*) FROM violations WHERE timestamp > datetime('now', '-24 hours')) as violations_24h,\n" +
+                "    (SELECT COUNT(*) FROM violations WHERE timestamp > datetime('now', '-7 days')) as violations_7d";
             
-            try (PreparedStatement pstmt = connection.prepareStatement(query)) {
-                pstmt.setString(1, playerUuid.toString());
-                ResultSet rs = pstmt.executeQuery();
+            try (Statement stmt = connection.createStatement();
+                 ResultSet rs = stmt.executeQuery(query)) {
                 
                 if (rs.next()) {
-                    stats.put("totalViolations", rs.getInt("total_violations"));
-                    stats.put("lastViolation", rs.getString("last_violation"));
-                    stats.put("violationCount24h", rs.getInt("violation_count_24h"));
-                    stats.put("violationCount7d", rs.getInt("violation_count_7d"));
-                    stats.put("playerName", rs.getString("player_name"));
-                } else {
-                    // Return default stats for new players
-                    stats.put("totalViolations", 0);
-                    stats.put("lastViolation", null);
-                    stats.put("violationCount24h", 0);
-                    stats.put("violationCount7d", 0);
+                    stats.put("total_violations", rs.getInt("total_violations"));
+                    stats.put("violations_24h", rs.getInt("violations_24h"));
+                    stats.put("violations_7d", rs.getInt("violations_7d"));
                 }
             }
             
         } catch (SQLException e) {
-            logger.warning("Failed to get player stats: " + e.getMessage());
+            logger.warning("Failed to get overall stats: " + e.getMessage());
         }
         
         return stats;
@@ -230,17 +250,18 @@ public class DatabaseManager {
             
             try (PreparedStatement pstmt = connection.prepareStatement(query)) {
                 pstmt.setInt(1, limit);
-                ResultSet rs = pstmt.executeQuery();
                 
-                while (rs.next()) {
-                    Map<String, Object> violation = new HashMap<>();
-                    violation.put("playerName", rs.getString("player_name"));
-                    violation.put("message", rs.getString("message"));
-                    violation.put("type", rs.getString("violation_type"));
-                    violation.put("reason", rs.getString("reason"));
-                    violation.put("severity", rs.getString("severity"));
-                    violation.put("timestamp", rs.getString("timestamp"));
-                    violations.add(violation);
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    while (rs.next()) {
+                        Map<String, Object> violation = new HashMap<>();
+                        violation.put("player_name", rs.getString("player_name"));
+                        violation.put("message", rs.getString("message"));
+                        violation.put("violation_type", rs.getString("violation_type"));
+                        violation.put("reason", rs.getString("reason"));
+                        violation.put("severity", rs.getString("severity"));
+                        violation.put("timestamp", rs.getString("timestamp"));
+                        violations.add(violation);
+                    }
                 }
             }
             
@@ -251,43 +272,35 @@ public class DatabaseManager {
         return violations;
     }
     
-    public Map<String, Object> getOverallStats() {
+    public Map<String, Object> getPlayerStats(UUID playerUuid) {
         Map<String, Object> stats = new HashMap<>();
         
         try {
-            // Total violations
-            String totalQuery = "SELECT COUNT(*) FROM violations";
-            try (Statement stmt = connection.createStatement();
-                 ResultSet rs = stmt.executeQuery(totalQuery)) {
-                if (rs.next()) {
-                    stats.put("totalViolations", rs.getInt(1));
-                }
-            }
+            String query = "SELECT \n" +
+                "    total_violations,\n" +
+                "    last_violation,\n" +
+                "    violation_count_24h,\n" +
+                "    violation_count_7d,\n" +
+                "    player_name\n" +
+                "FROM player_stats \n" +
+                "WHERE player_uuid = ?";
             
-            // Violations by type
-            String typeQuery = "SELECT violation_type, COUNT(*) FROM violations GROUP BY violation_type";
-            Map<String, Integer> violationsByType = new HashMap<>();
-            try (Statement stmt = connection.createStatement();
-                 ResultSet rs = stmt.executeQuery(typeQuery)) {
-                while (rs.next()) {
-                    violationsByType.put(rs.getString(1), rs.getInt(2));
+            try (PreparedStatement pstmt = connection.prepareStatement(query)) {
+                pstmt.setString(1, playerUuid.toString());
+                
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    if (rs.next()) {
+                        stats.put("player_name", rs.getString("player_name"));
+                        stats.put("total_violations", rs.getInt("total_violations"));
+                        stats.put("last_violation", rs.getString("last_violation"));
+                        stats.put("violation_count_24h", rs.getInt("violation_count_24h"));
+                        stats.put("violation_count_7d", rs.getInt("violation_count_7d"));
+                    }
                 }
             }
-            stats.put("violationsByType", violationsByType);
-            
-            // Violations by severity
-            String severityQuery = "SELECT severity, COUNT(*) FROM violations GROUP BY severity";
-            Map<String, Integer> violationsBySeverity = new HashMap<>();
-            try (Statement stmt = connection.createStatement();
-                 ResultSet rs = stmt.executeQuery(severityQuery)) {
-                while (rs.next()) {
-                    violationsBySeverity.put(rs.getString(1), rs.getInt(2));
-                }
-            }
-            stats.put("violationsBySeverity", violationsBySeverity);
             
         } catch (SQLException e) {
-            logger.warning("Failed to get overall stats: " + e.getMessage());
+            logger.warning("Failed to get player stats: " + e.getMessage());
         }
         
         return stats;
@@ -297,7 +310,7 @@ public class DatabaseManager {
         try {
             if (connection != null && !connection.isClosed()) {
                 connection.close();
-                logger.info("Database connection closed");
+                logger.info("Database connection closed.");
             }
         } catch (SQLException e) {
             logger.warning("Failed to close database connection: " + e.getMessage());

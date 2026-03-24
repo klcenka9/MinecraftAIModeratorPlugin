@@ -3,14 +3,18 @@ package com.minecraftmoderator;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.minecraftmoderator.commands.AIModeratorCommand;
+import com.minecraftmoderator.commands.MuteCommand;
 import com.minecraftmoderator.commands.WhitelistCommand;
 import com.minecraftmoderator.config.ConfigManager;
 import com.minecraftmoderator.listeners.ChatListener;
 import com.minecraftmoderator.moderation.ModerationEngine;
 import com.minecraftmoderator.utils.DatabaseManager;
+import com.minecraftmoderator.utils.DiscordWebhookManager;
+import com.minecraftmoderator.utils.MuteManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.sql.SQLException;
 import java.util.logging.Logger;
 
 public class MinecraftAIModerator extends JavaPlugin {
@@ -22,6 +26,8 @@ public class MinecraftAIModerator extends JavaPlugin {
     private ModerationEngine moderationEngine;
     private DatabaseManager databaseManager;
     private ChatListener chatListener;
+    private MuteManager muteManager;
+    private DiscordWebhookManager discordWebhookManager;
     
     private Gson gson;
     
@@ -64,6 +70,10 @@ public class MinecraftAIModerator extends JavaPlugin {
     public void onDisable() {
         logger.info("Disabling Minecraft AI Moderator...");
         
+        if (muteManager != null) {
+            muteManager.cleanup();
+        }
+        
         if (databaseManager != null) {
             databaseManager.close();
         }
@@ -92,7 +102,13 @@ public class MinecraftAIModerator extends JavaPlugin {
         logger.info("Initializing database...");
         
         File databaseFile = new File(getDataFolder(), "moderation.db");
-        databaseManager = new DatabaseManager(databaseFile);
+        try {
+            databaseManager = new DatabaseManager(databaseFile);
+        } catch (SQLException e) {
+            logger.severe("Failed to initialize database: " + e.getMessage());
+            e.printStackTrace();
+            getServer().getPluginManager().disablePlugin(this);
+        }
         
         logger.info("Database initialized.");
     }
@@ -101,6 +117,8 @@ public class MinecraftAIModerator extends JavaPlugin {
         logger.info("Initializing moderation engine...");
         
         moderationEngine = new ModerationEngine(configManager, databaseManager);
+        muteManager = new MuteManager(this, databaseManager);
+        discordWebhookManager = new DiscordWebhookManager(this);
         
         logger.info("Moderation engine initialized.");
     }
@@ -123,6 +141,9 @@ public class MinecraftAIModerator extends JavaPlugin {
         // Whitelist command
         getCommand("whitelist").setExecutor(new WhitelistCommand(this));
         
+        // Mute command
+        getCommand("mute").setExecutor(new MuteCommand(this));
+        
         logger.info("Commands registered.");
     }
     
@@ -143,6 +164,14 @@ public class MinecraftAIModerator extends JavaPlugin {
         return databaseManager;
     }
     
+    public MuteManager getMuteManager() {
+        return muteManager;
+    }
+    
+    public DiscordWebhookManager getDiscordWebhookManager() {
+        return discordWebhookManager;
+    }
+    
     public Gson getGson() {
         return gson;
     }
@@ -151,6 +180,7 @@ public class MinecraftAIModerator extends JavaPlugin {
         reloadConfig();
         configManager.reload();
         moderationEngine.reloadRules();
+        discordWebhookManager.reload();
         
         logger.info("Plugin configuration reloaded.");
     }
