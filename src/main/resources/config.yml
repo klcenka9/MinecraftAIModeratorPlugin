@@ -1,0 +1,77 @@
+# Minecraft AI Moderator Configuration
+
+# General settings
+notify_staff: true
+
+# Profanity filter
+profanity:
+  enabled: true
+  severity: MEDIUM  # LOW, MEDIUM, HIGH
+  words:
+    - "fuck"
+    - "shit"
+    - "asshole"
+    - "bitch"
+    - "damn"
+    - "hell"
+    - "kurva"
+    - "pico"
+    - "sracka"
+    - "kokot"
+    - "do pice"
+    - "jebat"
+    - "curak"
+    - "pica"
+  regex_patterns:
+    - "\\bf[uu]ck\\b"
+    - "\\bs[hH]i[tT]\\b"
+    - "\\bk[uu]rv[aá]\\b"
+    - "\\bp[ií]c[aáo]\\b"
+
+# Spam detection
+spam:
+  enabled: true
+  severity: LOW  # LOW, MEDIUM, HIGH
+  max_messages_per_minute: 5
+  max_repeated_chars: 10
+  min_message_length: 3
+
+# Inappropriate content filter
+inappropriate_content:
+  enabled: true
+  severity: HIGH  # LOW, MEDIUM, HIGH
+  patterns:
+    - ".*nude.*"
+    - ".*porn.*"
+    - ".*sex.*"
+    - ".*drug.*"
+    - ".*kill.*yourself.*"
+    - ".*suicide.*"
+
+# Advertising filter
+advertising:
+  enabled: true
+  severity: MEDIUM  # LOW, MEDIUM, HIGH
+  patterns:
+    - ".*\\.com.*"
+    - ".*\\.net.*"
+    - ".*\\.org.*"
+    - ".*server.*ip.*"
+    - ".*join.*my.*server.*"
+    - ".*discord.*"
+    - ".*ts.*"
+    - ".*teamspeak.*"
+
+# Caps spam detection
+caps_spam:
+  enabled: true
+  severity: LOW  # LOW, MEDIUM, HIGH
+  max_caps_percentage: 70.0
+  min_message_length: 5
+
+# Whitelist words (words that won't trigger profanity filter)
+whitelist:
+  words:
+    - "ass"
+    - "hell"
+    - "damn"
